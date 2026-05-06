@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Air Draw | Neon Hand Tracking</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #050505;
+      color: #fff;
+      font-family: 'Inter', sans-serif;
+    }
+
+    #canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    #video {
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      width: 240px;
+      height: 180px;
+      border-radius: 12px;
+      border: 2px solid #222;
+      transform: scaleX(-1);
+      z-index: 10;
+      object-fit: cover;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8);
+      background: #000;
+    }
+
+    .controls {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 10;
+      background: rgba(15, 15, 15, 0.7);
+      backdrop-filter: blur(12px);
+      padding: 24px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+      width: 260px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    label {
+      font-size: 13px;
+      font-weight: 500;
+      color: #ccc;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .color-picker-wrapper {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    input[type="color"] {
+      -webkit-appearance: none;
+      width: 36px;
+      height: 36px;
+      border: none;
+      border-radius: 50%;
+      cursor: pointer;
+      background: none;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    input[type="color"]::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+
+    input[type="color"]::-webkit-color-swatch {
+      border: none;
+      border-radius: 50%;
+      box-shadow: 0 0 10px currentColor;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #00ffcc;
+      cursor: pointer;
+    }
+
+    .gestures-info {
+      font-size: 13px;
+      color: #999;
+      background: rgba(0, 0, 0, 0.5);
+      padding: 16px;
+      border-radius: 12px;
+      line-height: 1.8;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .gestures-info strong {
+      color: #fff;
+      display: block;
+      margin-bottom: 8px;
+    }
+
+    .gesture-indicator {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      z-index: 10;
+      background: rgba(15, 15, 15, 0.7);
+      padding: 12px 24px;
+      border-radius: 30px;
+      font-weight: 600;
+      font-size: 14px;
+      color: #00ffcc;
+      border: 1px solid #00ffcc;
+      backdrop-filter: blur(12px);
+      transition: all 0.3s ease;
+      box-shadow: 0 0 20px rgba(0, 255, 204, 0.2);
+    }
+
+    #cursor {
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.8);
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+      z-index: 5;
+      transition: width 0.1s, height 0.1s, background-color 0.1s;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
+    }
+
+    .loader {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 100;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      color: #00ffcc;
+      text-shadow: 0 0 20px #00ffcc;
+      transition: opacity 0.5s ease;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="loader" id="loader">INITIALIZING AI...</div>
+
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="canvas"></canvas>
+  <div id="cursor"></div>
+
+  <div class="controls">
+    <div class="control-group">
+      <label for="colorPicker">Neon Color</label>
+      <div class="color-picker-wrapper">
+        <input type="color" id="colorPicker" value="#00ffcc">
+        <span id="colorHex">#00ffcc</span>
+      </div>
+    </div>
+    <div class="control-group">
+      <label for="thicknessSlider">Brush Size (<span id="thicknessValue">8</span>px)</label>
+      <input type="range" id="thicknessSlider" min="2" max="30" value="8">
+    </div>
+    <div class="gestures-info">
+      <strong>Gestures</strong>
+      ☝️ 1 Finger = Draw<br>
+      ✊ Closed Fist = Pause<br>
+      ✋ Open Palm = Clear Canvas
+    </div>
+  </div>
+
+  <div class="gesture-indicator" id="gestureIndicator">Waiting for camera...</div>
+
+  <!-- MediaPipe Hands Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <script>
+    const videoElement = document.getElementById('video');
+    const canvasElement = document.getElementById('canvas');
+    const canvasCtx = canvasElement.getContext('2d');
+    const colorPicker = document.getElementById('colorPicker');
+    const colorHex = document.getElementById('colorHex');
+    const thicknessSlider = document.getElementById('thicknessSlider');
+    const thicknessValue = document.getElementById('thicknessValue');
+    const gestureIndicator = document.getElementById('gestureIndicator');
+    const cursor = document.getElementById('cursor');
+    const loader = document.getElementById('loader');
+
+    let isDrawing = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    // Sync color picker with display and cursor shadow
+    colorPicker.addEventListener('input', (e) => {
+      colorHex.textContent = e.target.value;
+      colorPicker.style.boxShadow = `0 0 15px ${e.target.value}`;
+    });
+
+    // Sync thickness slider
+    thicknessSlider.addEventListener('input', (e) => {
+      thicknessValue.textContent = e.target.value;
+    });
+
+    // Handle window resize dynamically without losing drawings
+    function resizeCanvas() {
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = canvasElement.width;
+      tempCanvas.height = canvasElement.height;
+      const tempCtx = tempCanvas.getContext('2d');
+      if (canvasElement.width > 0 && canvasElement.height > 0) {
+        tempCtx.drawImage(canvasElement, 0, 0);
+      }
+
+      canvasElement.width = window.innerWidth;
+      canvasElement.height = window.innerHeight;
+
+      if (canvasElement.width > 0 && canvasElement.height > 0) {
+        canvasCtx.drawImage(tempCanvas, 0, 0);
+      }
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Initialize MediaPipe Hands
+    const hands = new Hands({
+      locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+      }
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.7
+    });
+
+    hands.onResults((results) => {
+      // Hide loader once AI returns results
+      if (loader.style.opacity !== '0') {
+        loader.style.opacity = '0';
+        setTimeout(() => loader.style.display = 'none', 500);
+      }
+
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const landmarks = results.multiHandLandmarks[0];
+
+        // Calculate index finger position mapping to canvas
+        // Mirror X coordinate because the camera feed is physically mirrored
+        const x = (1 - landmarks[8].x) * canvasElement.width;
+        const y = landmarks[8].y * canvasElement.height;
+
+        // Update cursor position
+        cursor.style.left = `${x}px`;
+        cursor.style.top = `${y}px`;
+
+        // Helper function for finger states (tip vs PIP joint Y pos)
+        const isUp = (tip, pip) => tip.y < pip.y;
+
+        const indexUp = isUp(landmarks[8], landmarks[6]);
+        const middleUp = isUp(landmarks[12], landmarks[10]);
+        const ringUp = isUp(landmarks[16], landmarks[14]);
+        const pinkyUp = isUp(landmarks[20], landmarks[18]);
+
+        // Thumb logic: thumb tip distance from pinky base vs thumb IP distance
+        const thumbTipDist = Math.hypot(landmarks[4].x - landmarks[17].x, landmarks[4].y - landmarks[17].y);
+        const thumbIpDist = Math.hypot(landmarks[3].x - landmarks[17].x, landmarks[3].y - landmarks[17].y);
+        const thumbUp = thumbTipDist > thumbIpDist;
+
+        let fingersUp = 0;
+        if (indexUp) fingersUp++;
+        if (middleUp) fingersUp++;
+        if (ringUp) fingersUp++;
+        if (pinkyUp) fingersUp++;
+        if (thumbUp) fingersUp++;
+
+        // Gesture Recognition Logic
+        if (indexUp && !middleUp && !ringUp && !pinkyUp) {
+          // DRAW (Only Index Finger Up)
+          gestureIndicator.textContent = "☝️ Drawing";
+          gestureIndicator.style.borderColor = colorPicker.value;
+          gestureIndicator.style.color = colorPicker.value;
+          gestureIndicator.style.boxShadow = `0 0 15px ${colorPicker.value}40`;
+
+          cursor.style.width = `${thicknessSlider.value}px`;
+          cursor.style.height = `${thicknessSlider.value}px`;
+          cursor.style.backgroundColor = colorPicker.value;
+          cursor.style.borderColor = 'transparent';
+          cursor.style.boxShadow = `0 0 20px ${colorPicker.value}`;
+
+          if (!isDrawing) {
+            isDrawing = true;
+            lastX = x;
+            lastY = y;
+          }
+
+          // Render the neon line
+          canvasCtx.beginPath();
+          canvasCtx.moveTo(lastX, lastY);
+          canvasCtx.lineTo(x, y);
+          canvasCtx.strokeStyle = colorPicker.value;
+          canvasCtx.lineWidth = thicknessSlider.value;
+          canvasCtx.lineCap = 'round';
+          canvasCtx.lineJoin = 'round';
+          canvasCtx.shadowBlur = 20;
+          canvasCtx.shadowColor = colorPicker.value;
+          canvasCtx.stroke();
+
+          lastX = x;
+          lastY = y;
+
+        } else if (fingersUp >= 4) {
+          // ERASE / CLEAR (Open Palm - 4 or 5 fingers up)
+          gestureIndicator.textContent = "✋ Cleared";
+          gestureIndicator.style.borderColor = "#ff3366";
+          gestureIndicator.style.color = "#ff3366";
+          gestureIndicator.style.boxShadow = `0 0 15px rgba(255, 51, 102, 0.3)`;
+
+          cursor.style.width = '30px';
+          cursor.style.height = '30px';
+          cursor.style.backgroundColor = 'transparent';
+          cursor.style.borderColor = '#ff3366';
+          cursor.style.boxShadow = 'none';
+
+          isDrawing = false;
+          canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+        } else if (fingersUp <= 1 && !indexUp) {
+          // PAUSE (Closed fist)
+          gestureIndicator.textContent = "✊ Paused";
+          gestureIndicator.style.borderColor = "#ffcc00";
+          gestureIndicator.style.color = "#ffcc00";
+          gestureIndicator.style.boxShadow = `0 0 15px rgba(255, 204, 0, 0.3)`;
+
+          cursor.style.width = '15px';
+          cursor.style.height = '15px';
+          cursor.style.backgroundColor = 'transparent';
+          cursor.style.borderColor = '#ffcc00';
+          cursor.style.boxShadow = 'none';
+
+          isDrawing = false;
+
+        } else {
+          // HOVER (Other gestures - hand is tracked but not interacting)
+          gestureIndicator.textContent = "Hand Detected";
+          gestureIndicator.style.borderColor = "rgba(255,255,255,0.5)";
+          gestureIndicator.style.color = "rgba(255,255,255,0.8)";
+          gestureIndicator.style.boxShadow = "none";
+
+          cursor.style.width = '20px';
+          cursor.style.height = '20px';
+          cursor.style.backgroundColor = 'transparent';
+          cursor.style.borderColor = 'rgba(255,255,255,0.8)';
+          cursor.style.boxShadow = 'none';
+
+          isDrawing = false;
+        }
+      } else {
+        // NO HAND DETECTED
+        gestureIndicator.textContent = "No Hand Detected";
+        gestureIndicator.style.borderColor = "rgba(255,255,255,0.2)";
+        gestureIndicator.style.color = "rgba(255,255,255,0.5)";
+        gestureIndicator.style.boxShadow = "none";
+
+        cursor.style.borderColor = 'transparent';
+        cursor.style.boxShadow = 'none';
+        isDrawing = false;
+      }
+    });
+
+    const camera = new Camera(videoElement, {
+      onFrame: async () => {
+        await hands.send({ image: videoElement });
+      },
+      width: 640,
+      height: 480
+    });
+
+    camera.start()
+      .then(() => {
+        console.log("Camera started successfully.");
+      })
+      .catch((err) => {
+        console.error("Error starting camera: ", err);
+        loader.textContent = "CAMERA ERROR";
+        loader.style.color = "#ff3366";
+        loader.style.textShadow = "0 0 20px #ff3366";
+        gestureIndicator.textContent = "Camera Access Denied";
+      });
+  </script>
+
+</body>
+
+</html>
